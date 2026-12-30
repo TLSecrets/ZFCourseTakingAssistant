@@ -327,11 +327,11 @@ function logAutoTakeAction(action, detail) {
         window.x0p = x0p;
 
         function run() {
-            log("加载课程种类中..."), window.type_class_data = fetchType(), log("加载课程列表中..."), window.fuck_all = 0, window.fucking_data_courses = {}, window.fucking_map = {}, window.fucking_type_arr = [], window.fuck_index = 1, hasNZero = !1, $("#jspage").val("0");
+            log("加载课程种类中..."), window.type_class_data = fetchType(), zfcLoadTabConditions(), log("加载课程列表中..."), window.fuck_all = 0, window.fucking_data_courses = {}, window.fucking_map = {}, window.fucking_type_arr = [], window.fuck_index = 1, hasNZero = !1, $("#jspage").val("0");
             for (let i = 0; i < type_class_data.length; i++) {
                 log(i);
                 let k = type_class_data[i];
-                $("#kklxdm").val(k.kklxdm), $("#xkkz_id").val(k.xkkz_id), $("#njdm_id").val(k.njdm_id), $("#zyh_id").val(k.zyh_id), log(i);
+                zfcSetTab(k), log(i);
                 let tp = i;
                 fuck_load_course_done = !1, f_crt_type = tp;
                 let load_course = loadCoursesByPaged.toString();
@@ -353,12 +353,84 @@ function logAutoTakeAction(action, detail) {
             function fetchType() {
                 let n, e, t, o = [],
                     a = $("#nav_tab").find("li a");
-                if (0 === a.length) n = { kklxdm: $("#kklxdm").val(), xkkz_id: $("#xkkz_id").val(), njdm_id: $("#njdm_id").val(), zyh_id: $("#zyh_id").val() }, o.push(n);
+                if (0 === a.length) n = { kklxdm: $("#kklxdm").val(), xkkz_id: $("#xkkz_id").val(), njdm_id: $("#njdm_id").val(), zyh_id: $("#zyh_id").val(), xkkz_xh: $("#xkkz_xh").val() }, o.push(n);
                 else
                     for (let i in a)
-                        if (n = { kklxdm: "", xkkz_id: "", njdm_id: "", zyh_id: "" }, e = a[i].onclick, null != e) { e = e.toString().match(/queryCourse.*\)/)[0], t = 0; for (let o in e) "'" === e[o] ? t++ : 1 === t ? n.kklxdm += e[o] : 3 === t ? n.xkkz_id += e[o] : 5 === t ? n.njdm_id += e[o] : 7 === t && (n.zyh_id += e[o]);
+                        if (n = { kklxdm: "", xkkz_id: "", njdm_id: "", zyh_id: "", xkkz_xh: "" }, e = a[i].onclick, null != e) { e = e.toString().match(/queryCourse.*\)/)[0], t = 0; for (let o in e) "'" === e[o] ? t++ : 1 === t ? n.kklxdm += e[o] : 3 === t ? n.xkkz_id += e[o] : 5 === t ? n.njdm_id += e[o] : 7 === t ? (n.zyh_id += e[o]) : 9 === t && (n.xkkz_xh += e[o]);
                             o[i] = n }
                 return o
+            }
+
+            // ==== zfc fix: 每个选课页签的选课条件隐藏域各不相同（rwlx / kklxpx / sfkknj / sfkkzy / xkxskcgskg 等）。
+            // 站点切换页签时会重新请求 cxZzxkYzbDisplay.html 并用返回的表单覆盖这些 hidden；本脚本直接改字段跨页签查询，
+            // 所以必须先把每个页签自己的条件表单取回来并保存，切页签时一并写入，否则教学班接口会返回 0 → (JS-1)校验不通过。
+            function zfcParseHiddenInputs(html) {
+                var map = {};
+                if (!html) return map;
+                try {
+                    if (typeof DOMParser !== "undefined") {
+                        var doc = new DOMParser().parseFromString(html, "text/html");
+                        var inputs = doc.querySelectorAll("input[name]");
+                        for (var i = 0; i < inputs.length; i++) {
+                            var el = inputs[i];
+                            if ((el.getAttribute("type") || "").toLowerCase() !== "hidden") continue;
+                            map[el.getAttribute("name")] = el.getAttribute("value") || "";
+                        }
+                    } else {
+                        $("<div>").html(html).find("input[name]").each(function() {
+                            map[$(this).attr("name")] = $(this).val() || "";
+                        });
+                    }
+                } catch (e) { console.warn("解析选课条件表单失败", e); }
+                return map;
+            }
+
+            function zfcLoadTabConditions() {
+                var gnmkdm = (typeof $("#gnmkdmKey").val() === "string" && $("#gnmkdmKey").val()) || "N253512";
+                var url = _path + "/xsxk/zzxkyzb_cxZzxkYzbDisplay.html?gnmkdm=" + encodeURIComponent(gnmkdm);
+                for (var i = 0; i < type_class_data.length; i++) {
+                    var k = type_class_data[i];
+                    if (!k || !k.xkkz_id) continue;
+                    try {
+                        var html = null;
+                        $.ajax({
+                            url: url,
+                            type: "POST",
+                            async: false,
+                            data: {
+                                xkkz_id: k.xkkz_id,
+                                xszxzt: $("#xszxzt").val() || "1",
+                                kklxdm: k.kklxdm,
+                                njdm_id: k.njdm_id,
+                                zyh_id: k.zyh_id,
+                                kspage: "0",
+                                jspage: "0"
+                            },
+                            success: function(resp) { html = resp; }
+                        });
+                        var ext = zfcParseHiddenInputs(html);
+                        if (Object.keys(ext).length > 0) k.zfc_ext = ext;
+                        else console.warn("选课条件表单为空，跳过该页签的专属字段", k.kklxdm);
+                    } catch (e) { console.warn("加载选课条件表单失败", e); }
+                }
+            }
+
+            function zfcSetTab(k) {
+                if (!k) return;
+                if (k.zfc_ext) {
+                    for (var name in k.zfc_ext) {
+                        if (!Object.prototype.hasOwnProperty.call(k.zfc_ext, name)) continue;
+                        // 分页字段由脚本自己控制，不能被表单里的旧值覆盖
+                        if (name === "jspage" || name === "globJsPage" || name === "js_kcrow" || name === "isEnd") continue;
+                        var el = document.getElementById(name);
+                        if (el && (el.tagName === "INPUT" || el.tagName === "SELECT" || el.tagName === "TEXTAREA")) el.value = k.zfc_ext[name];
+                    }
+                }
+                $("#kklxdm").val(k.kklxdm);
+                $("#xkkz_id").val(k.xkkz_id);
+                $("#njdm_id").val(k.njdm_id);
+                $("#zyh_id").val(k.zyh_id);
+                $("#xkkz_xh").val(k.xkkz_xh);
             }
 
             function loadEverySingleCourse() {
@@ -370,7 +442,7 @@ function logAutoTakeAction(action, detail) {
                 function load_single_course(id, num) {
                     load_single = load_single.replace(/var obj = [\S\s]*?;/, 'var obj = document.getElementById("' + id + '");'), load_single = load_single.replace(/var fuck_type_id = [\S\s]*?;/, "var fuck_type_id = fucking_type_arr[" + (parseInt(num) - 1) + "];");
                     let k = type_class_data[fucking_type_arr[parseInt(num) - 1]];
-                    $("#kklxdm").val(k.kklxdm), $("#xkkz_id").val(k.xkkz_id), $("#njdm_id").val(k.njdm_id), $("#zyh_id").val(k.zyh_id), eval(load_single)
+                    zfcSetTab(k), eval(load_single)
                 }
                 data_str = data_str.substr(data_str_del_length, data_str.length - data_str_del_length).trim(), data_str = data_str.substr(0, data_str.length - 6), load_single = load_single.replace(/for[\s\n]*?\([\s\n]*?var[\s\n]+?i[\s\n]*?=[\s\n]*?0[\s\n]*?;[\s\n]*?i[\s\n]*?<[\s\n]*?data[\s\n]*?.[\s\n]*?length[\s\n]*?;[\s\n]*?i[\s\n]*?\+\+[\s\n]*?\)[\s\n]*?{/, load_single.match(/for[\s\n]*?\([\s\n]*?var[\s\n]+?i[\s\n]*?=[\s\n]*?0[\s\n]*?;[\s\n]*?i[\s\n]*?<[\s\n]*?data[\s\n]*?.[\s\n]*?length[\s\n]*?;[\s\n]*?i[\s\n]*?\+\+[\s\n]*?\)[\s\n]*?{/)[0] + "\nlet fuck_single = fucking_data_courses[fucking_map[" + data_str + "jxb_id]][" + data_str + "jxb_id];\nfuck_single.jsxx = " + data_str + "jsxx;\nfuck_single.jxbrl = " + data_str + "jxbrl;\nfuck_single.jxdd = " + data_str + "jxdd;\nfuck_single.kcgsmc = " + data_str + "kcgsmc;\nfuck_single.kcxzmc = " + data_str + "kcxzmc;\nfuck_single.sksj = " + data_str + "sksj;\nfuck_single.xqumc = " + data_str + "xqumc;\n//console.log(fuck_type_id);\n"), load_single = load_single.replace(/if[\s\n]*?\([\s\n]*?czzt[\s\n]*?==[\s\n]*?"0"[\s\n]*?\)[\s\n]*?{/, "if (true) {"), fuck_crt = 0;
                 for (let n = 1; n < fuck_index; n++) console.log(fucking_type_arr[parseInt(n) - 1]), load_single_course("fucking_obj_" + n, n);
@@ -452,19 +524,27 @@ function logAutoTakeAction(action, detail) {
             function take_course() {
                 for (let n in take) {
                     let e = type_class_data[take[n].course_type];
-                    $("#kklxdm").val(e.kklxdm), $("#xkkz_id").val(e.xkkz_id), $("#njdm_id").val(e.njdm_id), $("#zyh_id").val(e.zyh_id), chooseCourseZzxk(take[n].m_jxb_id, take[n].m_do_jxb_id, take[n].kch_id, take[n].m_jxbzls)
+                    zfcSetTab(e), chooseCourseZzxk(take[n].m_jxb_id, take[n].m_do_jxb_id, take[n].kch_id, take[n].m_jxbzls)
                 }
             }
             setTimeout(function() { display(data) }, 100), $("#load").css("display", "none"), $("#ok").css("display", "flex")
         }
-        window.onload = function() {
+        var zfcPageInitDone = false;
+        function zfcInitPage() {
+            if (zfcPageInitDone) return;
+            zfcPageInitDone = true;
             console.log("%c" + pro_info.author + "抢课助手v" + pro_info.version, "color:red");
 
             $("body").prepend('<div style="background-color: black;height: 350px">\n    <style>\n        h1 {\n            color: white;\n            margin: 0;\n        }\n\n        select {\n            /*width: 300px;*/\n            border: 1px solid white;\n            background-color: black;\n            color: white;\n            outline: none;\n            height: 300px !important;\n            display: block;\n            padding: 5px 0 5px;\n            margin: 0 5px 0 5px;\n        }\n\n        #ok {\n            display: flex;\n            height: 300px;\n            align-items: center;\n        }\n\n        #button_domain {\n            margin: 10px;\n        }\n\n        .button_domain button {\n            width: 100px;\n            height: 50px;\n            background-color: black;\n            color: white;\n            border: 1px white solid;\n            cursor: pointer;\n            display: block;\n            margin: 5px;\n        }\n\n        .button_domain button:hover {\n            background-color: white;\n            color: black;\n        }\n\n        #inf {\n            display: flex;\n        }\n    </style>\n    <h1>程序仅供交流学习，请勿用作非法用途，一经发现将追究法律责任。请勿进行退课等危险操作，一切后果由使用者承担。</h1>\n    <p style="color:#fff;" id="load">正在加载中，页面会阻塞。。。按f12查看详细情况。程序仅供交流学习，请勿用作非法用途，一经发现将追究法律责任。请勿进行退课等危险操作，一切后果由使用者承担。</p>\n    <div id="ok" style="display: none;">\n        <select id="cid" multiple="multiple" style="flex: 1;"></select>\n        <div id="inf" class="button_domain">\n            <select id="jxb" multiple="multiple" style="width: 300px"></select>\n            <div style="overflow-y: scroll;width: 300px;color: white;height: 300px"></div>\n        </div>\n        <span style="color: white">&gt;&gt;</span>\n        <select id="selected" multiple="multiple" style="flex: 1;"></select>\n        <div class="button_domain">\n            <button id="fetch">一键抢课</button>\n            <button id="stole">捡漏</button>\n            <button id="del" style="display: none">删除</button>\n        </div>\n    </div>\n</div>');
 
             // 版本检查已移除（因 CORS 限制，该功能无法正常使用）
             setTimeout(run, 100);
-        };
+        }
+        if (document.readyState === 'complete') {
+            zfcInitPage();
+        } else {
+            window.addEventListener('load', zfcInitPage, { once: true });
+        }
         window.addOptionListener = function(n) {
             cur = $(n).attr("id"), $("#del").css("display", "block").click(function() {
                 $("#" + cur).remove(), delete take[cur], $("#del").css("display", "none")
